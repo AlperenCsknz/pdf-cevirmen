@@ -115,6 +115,28 @@ async function deeplTranslate(texts, s, t) {
   return out;
 }
 
+// ---- dil kontrolü: belge zaten hedef dildeyse model saçmalar
+function guessLang(text) {
+  const count = (re) => (text.match(re) || []).length;
+  const tr = count(/[ğışĞİŞ]/g) + count(/\b(ve|bir|için|ile|olarak|bu|da|de)\b/gi);
+  const de = count(/[ßäÄ]/g) + count(/\b(und|der|die|das|ist|mit|für|nicht|Sie|wir|zu)\b/g);
+  return tr >= 3 && tr > de * 2 ? "tr" : de >= 3 && de > tr * 2 ? "de" : null;
+}
+const checked = (engine) => {
+  let first = true;
+  return async (texts, s, t) => {
+    if (first) {
+      first = false;
+      if (guessLang(texts.join(" ")) === t) {
+        [src, tgt] = [tgt, src];
+        showLangs();
+        throw new Error(`Belge zaten ${NAMES[t]} görünüyor. Yön ${NAMES[src]} → ${NAMES[tgt]} yapıldı, tekrar Çevir'e basın.`);
+      }
+    }
+    return engine(texts, s, t);
+  };
+};
+
 // ---- çevir
 let mupdfP, fontsP;
 $("go").onclick = async () => {
@@ -130,7 +152,7 @@ $("go").onclick = async () => {
     fontsP ??= Promise.all(["DejaVuSans", "DejaVuSans-Bold"].map((n) =>
       fetch(`fonts/${n}.ttf`).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b))));
     const [mupdf, [regular, bold]] = await Promise.all([mupdfP, fontsP]);
-    const engine = $("eng-deepl").checked ? deeplTranslate : localTranslate;
+    const engine = checked($("eng-deepl").checked ? deeplTranslate : localTranslate);
     const out = await translatePdf(mupdf, new Uint8Array(await file.arrayBuffer()), { regular, bold }, engine, src, tgt,
       (i, n) => { pageInfo = `Sayfa ${Math.min(i + 1, n)} / ${n}`; bar(i / n); say(pageInfo); });
     if (resultUrl) URL.revokeObjectURL(resultUrl);

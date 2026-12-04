@@ -29,11 +29,19 @@ self.onmessage = async ({ data: { id, texts, src, tgt } }) => {
       await load();
       self.postMessage({ type: "ready", threads: env.backends.onnx.wasm.numThreads });
     }
-    const out = [];
-    for (let i = 0; i < texts.length; i += 8) {
-      const res = await translator(texts.slice(i, i + 8), { src_lang: CODES[src], tgt_lang: CODES[tgt], max_new_tokens: 400 });
-      out.push(...res.map((r) => r.translation_text));
-      self.postMessage({ type: "step", done: out.length, total: texts.length });
+    // benzer uzunluktakiler birlikte: çıktı sınırı girdi boyuna göre, model tekrara giremez
+    const order = texts.map((_, i) => i).sort((a, b) => texts[a].length - texts[b].length);
+    const out = new Array(texts.length);
+    for (let i = 0; i < order.length; i += 8) {
+      const idx = order.slice(i, i + 8);
+      const longest = texts[idx.at(-1)].length;
+      const res = await translator(idx.map((k) => texts[k]), {
+        src_lang: CODES[src], tgt_lang: CODES[tgt],
+        max_new_tokens: Math.min(400, Math.ceil(longest / 2) + 10),
+        no_repeat_ngram_size: 4, repetition_penalty: 1.2,
+      });
+      res.forEach((r, j) => (out[idx[j]] = r.translation_text));
+      self.postMessage({ type: "step", done: Math.min(i + 8, texts.length), total: texts.length });
     }
     self.postMessage({ type: "done", id, texts: out });
   } catch (e) {
