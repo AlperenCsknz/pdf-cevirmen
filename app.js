@@ -1,4 +1,4 @@
-import { translatePdf } from "./pdfcore.js?v=4"; // ?v: güncellemede önbelleği atla
+import { translatePdf } from "./pdfcore.js?v=5"; // ?v: güncellemede önbelleği atla
 
 const $ = (id) => document.getElementById(id);
 const NAMES = { de: "Almanca", tr: "Türkçe" };
@@ -60,7 +60,7 @@ const pending = new Map();
 
 function localTranslate(texts, s, t) {
   if (!worker) {
-    worker = new Worker(new URL("./mt-worker.js?v=4", import.meta.url), { type: "module" });
+    worker = new Worker(new URL("./mt-worker.js?v=5", import.meta.url), { type: "module" });
     worker.onmessage = ({ data }) => {
       if (data.type === "load") {
         bar(data.loaded / data.total);
@@ -149,11 +149,11 @@ $("go").onclick = async () => {
   say("Hazırlanıyor…");
   try {
     mupdfP ??= import("https://cdn.jsdelivr.net/npm/mupdf@1.28.6/dist/mupdf.js");
-    fontsP ??= Promise.all(["DejaVuSans", "DejaVuSans-Bold"].map((n) =>
-      fetch(`fonts/${n}.ttf`).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b))));
-    const [mupdf, [regular, bold]] = await Promise.all([mupdfP, fontsP]);
+    fontsP ??= Promise.all(["LiberationSans-Regular", "LiberationSans-Bold", "LiberationSerif-Regular", "LiberationSerif-Bold"]
+      .map((n) => fetch(`fonts/${n}.ttf`).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b))));
+    const [mupdf, [sans, sansBold, serif, serifBold]] = await Promise.all([mupdfP, fontsP]);
     const engine = checked($("eng-deepl").checked ? deeplTranslate : localTranslate);
-    const out = await translatePdf(mupdf, new Uint8Array(await file.arrayBuffer()), { regular, bold }, engine, src, tgt,
+    const out = await translatePdf(mupdf, new Uint8Array(await file.arrayBuffer()), { sans, sansBold, serif, serifBold }, engine, src, tgt,
       (i, n) => { pageInfo = `Sayfa ${Math.min(i + 1, n)} / ${n}`; bar(i / n); say(pageInfo); });
     if (resultUrl) URL.revokeObjectURL(resultUrl);
     resultUrl = URL.createObjectURL(new Blob([out], { type: "application/pdf" }));

@@ -5,7 +5,8 @@ import assert from "assert";
 import { translatePdf } from "./pdfcore.js";
 
 const src = fs.readFileSync(process.argv[2]);
-const fonts = { regular: fs.readFileSync("fonts/DejaVuSans.ttf"), bold: fs.readFileSync("fonts/DejaVuSans-Bold.ttf") };
+const F = (n) => fs.readFileSync(`fonts/Liberation${n}.ttf`);
+const fonts = { sans: F("Sans-Regular"), sansBold: F("Sans-Bold"), serif: F("Serif-Regular"), serifBold: F("Serif-Bold") };
 const fake = async (ts) => ts.map((t) => `[${t}]ğış`);
 const out = await translatePdf(mupdf, src, fonts, fake, "de", "tr");
 fs.writeFileSync("/tmp/out.pdf", out);
