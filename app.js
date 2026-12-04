@@ -1,0 +1,139 @@
+import { translatePdf } from "./pdfcore.js";
+
+const $ = (id) => document.getElementById(id);
+const NAMES = { de: "Almanca", tr: "Türkçe" };
+const MAX_MB = 100;
+let src = "de", tgt = "tr", file = null, busy = false, resultUrl = null;
+
+// ---- ayarlar (sadece bu tarayıcıda saklanır)
+const store = {
+  get: (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+};
+$("proxy").value = store.get("deeplProxy");
+$("key").value = store.get("deeplKey");
+if (store.get("engine") === "deepl") $("eng-deepl").checked = true;
+
+// ---- dil
+function showLangs() { $("src-lang").textContent = NAMES[src]; $("tgt-lang").textContent = NAMES[tgt]; }
+$("swap").onclick = () => { [src, tgt] = [tgt, src]; showLangs(); };
+showLangs();
+
+// ---- motor
+function showEngine() {
+  const deepl = $("eng-deepl").checked;
+  $("deepl-fields").hidden = !deepl;
+  store.set("engine", deepl ? "deepl" : "local");
+}
+document.querySelectorAll("input[name=engine]").forEach((r) => (r.onchange = showEngine));
+showEngine();
+$("proxy").onchange = () => store.set("deeplProxy", $("proxy").value.trim());
+$("key").onchange = () => store.set("deeplKey", $("key").value.trim());
+
+// ---- dosya
+function setFile(f) {
+  if (busy || !f) return;
+  if (f.type !== "application/pdf" && !/\.pdf$/i.test(f.name)) return say("Sadece PDF dosyası seçin.", true);
+  if (f.size > MAX_MB * 1e6) return say(`Dosya çok büyük (en fazla ${MAX_MB} MB).`, true);
+  file = f;
+  $("file-name").textContent = f.name;
+  $("file-hint").textContent = `${f.size < 1e6 ? Math.ceil(f.size / 1e3) + " KB" : (f.size / 1e6).toFixed(1) + " MB"} · değiştirmek için tıklayın`;
+  $("drop").classList.add("has-file");
+  $("go").disabled = false;
+  $("result").hidden = true;
+  say("");
+}
+$("file").onchange = (e) => setFile(e.target.files[0]);
+const drop = $("drop");
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); setFile(e.dataTransfer.files[0]); };
+
+// ---- durum
+function say(text, error = false) { $("status").textContent = text; $("status").classList.toggle("error", error); }
+function bar(p) { $("bar").hidden = p === null; if (p !== null) $("bar-fill").style.transform = `scaleX(${p})`; }
+
+// ---- çeviri motorları
+const SENT = /(?<=[.!?:;])\s+/;
+let worker, reqId = 0;
+const pending = new Map();
+
+function localTranslate(texts, s, t) {
+  if (!worker) {
+    worker = new Worker(new URL("./mt-worker.js", import.meta.url), { type: "module" });
+    worker.onmessage = ({ data }) => {
+      if (data.type === "load") {
+        bar(data.loaded / data.total);
+        say(`Model indiriliyor (sadece ilk sefer): ${(data.loaded / 1e6).toFixed(0)} / ${(data.total / 1e6).toFixed(0)} MB`);
+        return;
+      }
+      const p = pending.get(data.id);
+      pending.delete(data.id);
+      data.type === "done" ? p.resolve(data.texts) : p.reject(new Error(data.message));
+    };
+  }
+  // uzun paragraflar cümlelere bölünür; model kısa girdide daha iyi
+  const parts = texts.map((x) => x.split(SENT));
+  return new Promise((resolve, reject) => {
+    const id = ++reqId;
+    pending.set(id, { reject, resolve: (flat) => {
+      let k = 0;
+      resolve(parts.map((p) => p.map(() => flat[k++]).join(" ")));
+    } });
+    worker.postMessage({ id, texts: parts.flat(), src: s, tgt: t });
+  });
+}
+
+async function deeplTranslate(texts, s, t) {
+  const proxy = $("proxy").value.trim().replace(/\/+$/, ""), key = $("key").value.trim();
+  if (!proxy || !key) throw new Error("DeepL için aracı adresi ve API anahtarı gerekli.");
+  const out = [];
+  for (let i = 0; i < texts.length; i += 50) {
+    const r = await fetch(proxy + "/v2/translate", {
+      method: "POST",
+      headers: { Authorization: "DeepL-Auth-Key " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: texts.slice(i, i + 50), source_lang: s.toUpperCase(), target_lang: t.toUpperCase() }),
+    });
+    if (r.status === 403) throw new Error("DeepL anahtarı geçersiz.");
+    if (r.status === 456) throw new Error("DeepL kotası doldu. Cihazda çeviriyi kullanın.");
+    if (!r.ok) throw new Error(`DeepL hatası (${r.status}).`);
+    out.push(...(await r.json()).translations.map((x) => x.text));
+  }
+  return out;
+}
+
+// ---- çevir
+let mupdfP, fontsP;
+$("go").onclick = async () => {
+  if (!file || busy) return;
+  busy = true;
+  $("go").disabled = true;
+  $("go").textContent = "Çevriliyor…";
+  $("result").hidden = true;
+  bar(0);
+  say("Hazırlanıyor…");
+  try {
+    mupdfP ??= import("https://cdn.jsdelivr.net/npm/mupdf@1.28.6/dist/mupdf.js");
+    fontsP ??= Promise.all(["DejaVuSans", "DejaVuSans-Bold"].map((n) =>
+      fetch(`fonts/${n}.ttf`).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b))));
+    const [mupdf, [regular, bold]] = await Promise.all([mupdfP, fontsP]);
+    const engine = $("eng-deepl").checked ? deeplTranslate : localTranslate;
+    const out = await translatePdf(mupdf, new Uint8Array(await file.arrayBuffer()), { regular, bold }, engine, src, tgt,
+      (i, n) => { if (i) { bar(i / n); say(`Sayfa ${i} / ${n}`); } });
+    if (resultUrl) URL.revokeObjectURL(resultUrl);
+    resultUrl = URL.createObjectURL(new Blob([out], { type: "application/pdf" }));
+    const name = file.name.replace(/\.pdf$/i, "") + `_${tgt.toUpperCase()}.pdf`;
+    $("download").href = resultUrl;
+    $("download").download = name;
+    $("result-name").textContent = name;
+    $("result").hidden = false;
+    say("");
+  } catch (e) {
+    say("Hata: " + (e?.message || e), true);
+  } finally {
+    bar(null);
+    busy = false;
+    $("go").disabled = false;
+    $("go").textContent = "Çevir";
+  }
+};

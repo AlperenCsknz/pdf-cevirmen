@@ -1,5 +1,1 @@
-__pycache__/
-model/
-build/
-dist/
-*.spec
+node_modules/

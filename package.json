@@ -1,0 +1,11 @@
+{
+  "name": "pdf-cevirmen",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs test/ornek.pdf"
+  },
+  "devDependencies": {
+    "mupdf": "1.28.6"
+  }
+}
