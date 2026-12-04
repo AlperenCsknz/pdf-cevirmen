@@ -23,6 +23,9 @@ async function load() {
   });
 }
 
+// emniyet: aynı ifade art arda 3+ kez geçerse teke indir ("Komisyon Komisyon Komisyon")
+export const dedupe = (s) => s.replace(/(.{3,80}?)(?:[\s\-–.,;]*\1){2,}/gu, "$1");
+
 self.onmessage = async ({ data: { id, texts, src, tgt } }) => {
   try {
     if (!translator) {
@@ -40,7 +43,7 @@ self.onmessage = async ({ data: { id, texts, src, tgt } }) => {
         max_new_tokens: Math.min(400, Math.ceil(longest / 2) + 10),
         no_repeat_ngram_size: 4, repetition_penalty: 1.2,
       });
-      res.forEach((r, j) => (out[idx[j]] = r.translation_text));
+      res.forEach((r, j) => (out[idx[j]] = dedupe(r.translation_text)));
       self.postMessage({ type: "step", done: Math.min(i + 8, texts.length), total: texts.length });
     }
     self.postMessage({ type: "done", id, texts: out });

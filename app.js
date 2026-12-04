@@ -1,4 +1,4 @@
-import { translatePdf } from "./pdfcore.js";
+import { translatePdf } from "./pdfcore.js?v=4"; // ?v: güncellemede önbelleği atla
 
 const $ = (id) => document.getElementById(id);
 const NAMES = { de: "Almanca", tr: "Türkçe" };
@@ -60,7 +60,7 @@ const pending = new Map();
 
 function localTranslate(texts, s, t) {
   if (!worker) {
-    worker = new Worker(new URL("./mt-worker.js", import.meta.url), { type: "module" });
+    worker = new Worker(new URL("./mt-worker.js?v=4", import.meta.url), { type: "module" });
     worker.onmessage = ({ data }) => {
       if (data.type === "load") {
         bar(data.loaded / data.total);
