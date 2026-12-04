@@ -1,4 +1,4 @@
-import { translatePdf } from "./pdfcore.js?v=5"; // ?v: güncellemede önbelleği atla
+import { translatePdf } from "./pdfcore.js?v=6"; // ?v: güncellemede önbelleği atla
 
 const $ = (id) => document.getElementById(id);
 const NAMES = { de: "Almanca", tr: "Türkçe" };
@@ -60,7 +60,7 @@ const pending = new Map();
 
 function localTranslate(texts, s, t) {
   if (!worker) {
-    worker = new Worker(new URL("./mt-worker.js?v=5", import.meta.url), { type: "module" });
+    worker = new Worker(new URL("./mt-worker.js?v=6", import.meta.url), { type: "module" });
     worker.onmessage = ({ data }) => {
       if (data.type === "load") {
         bar(data.loaded / data.total);
@@ -102,7 +102,8 @@ async function deeplTranslate(texts, s, t) {
     const r = await fetch(proxy + "/v2/translate", {
       method: "POST",
       headers: { Authorization: "DeepL-Auth-Key " + key, "Content-Type": "application/json" },
-      body: JSON.stringify({ text: texts.slice(i, i + 50), source_lang: s.toUpperCase(), target_lang: t.toUpperCase() }),
+      body: JSON.stringify({ text: texts.slice(i, i + 50), source_lang: s.toUpperCase(), target_lang: t.toUpperCase(),
+        tag_handling: "xml", preserve_formatting: true }),
     }).catch(() => {
       throw new Error("Aracıya ulaşılamadı. Worker adresini tarayıcıda açın: \"Not allowed\" görünmeli. \"Hello World\" görünüyorsa proxy kodunu yapıştırıp Deploy edin.");
     });
@@ -114,6 +115,7 @@ async function deeplTranslate(texts, s, t) {
   }
   return out;
 }
+deeplTranslate.markup = true; // kalın/italik/renk etiketleri DeepL'de korunur
 
 // ---- dil kontrolü: belge zaten hedef dildeyse model saçmalar
 function guessLang(text) {
@@ -124,7 +126,7 @@ function guessLang(text) {
 }
 const checked = (engine) => {
   let first = true;
-  return async (texts, s, t) => {
+  const wrapped = async (texts, s, t) => {
     if (first) {
       first = false;
       if (guessLang(texts.join(" ")) === t) {
@@ -135,10 +137,12 @@ const checked = (engine) => {
     }
     return engine(texts, s, t);
   };
+  return Object.assign(wrapped, { markup: engine.markup });
 };
 
 // ---- çevir
-let mupdfP, fontsP;
+let mupdfP;
+const fontCache = {};
 $("go").onclick = async () => {
   if (!file || busy) return;
   busy = true;
@@ -149,11 +153,13 @@ $("go").onclick = async () => {
   say("Hazırlanıyor…");
   try {
     mupdfP ??= import("https://cdn.jsdelivr.net/npm/mupdf@1.28.6/dist/mupdf.js");
-    fontsP ??= Promise.all(["LiberationSans-Regular", "LiberationSans-Bold", "LiberationSerif-Regular", "LiberationSerif-Bold"]
-      .map((n) => fetch(`fonts/${n}.ttf`).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b))));
-    const [mupdf, [sans, sansBold, serif, serifBold]] = await Promise.all([mupdfP, fontsP]);
+    const [mupdf] = await Promise.all([mupdfP]);
+    const loadFont = (name) => (fontCache[name] ??= fetch(`fonts/${name}.ttf`).then((r) => {
+      if (!r.ok) throw new Error("Yazı tipi yüklenemedi: " + name);
+      return r.arrayBuffer();
+    }).then((b) => new Uint8Array(b)));
     const engine = checked($("eng-deepl").checked ? deeplTranslate : localTranslate);
-    const out = await translatePdf(mupdf, new Uint8Array(await file.arrayBuffer()), { sans, sansBold, serif, serifBold }, engine, src, tgt,
+    const out = await translatePdf(mupdf, new Uint8Array(await file.arrayBuffer()), loadFont, engine, src, tgt,
       (i, n) => { pageInfo = `Sayfa ${Math.min(i + 1, n)} / ${n}`; bar(i / n); say(pageInfo); });
     if (resultUrl) URL.revokeObjectURL(resultUrl);
     resultUrl = URL.createObjectURL(new Blob([out], { type: "application/pdf" }));

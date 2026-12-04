@@ -18,7 +18,14 @@ DeepL tarayıcıdan direkt çağrılmaya izin vermiyor, araya küçük bir Cloud
 ## Geliştirme
 `npm install && npm test` — model olmadan PDF çekirdeğini test eder.
 
+## Düzen nasıl korunur
+- Yazı boyu, rengi, kalın/italik, hizalama, girinti, satır aralığı aynı kalır; resim ve çizimlere dokunulmaz.
+- Metin uzarsa sırayla: harfler yatayda en fazla %20 sıkışır → satır aralığı %10 daralır → en son yazı küçülür.
+- Yazı tipi: orijinale ölçüsü eş açık kaynak karşılık (Calibri→Carlito, Cambria→Caladea, Times→Liberation Serif, Arial→Liberation Sans, Courier→Liberation Mono).
+- Paragraf içindeki kalın/italik/renkli kelimeler DeepL ile korunur (cihazda motorda paragraf tek stil olur).
+
 ## Sınırlar ve lisans
 - Taranmış (resim) PDF çevrilmez (OCR yok).
+- Yazı tipleri: Liberation, Carlito, Caladea (SIL OFL), lisansları `fonts/` içinde.
 - PDF motoru MuPDF.js (AGPL-3.0) → bu proje de AGPL-3.0.
 - NLLB-200 modeli CC-BY-NC 4.0: ticari kullanım için uygun değil.
