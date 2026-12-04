@@ -55,7 +55,7 @@ function bar(p) { $("bar").hidden = p === null; if (p !== null) $("bar-fill").st
 
 // ---- çeviri motorları
 const SENT = /(?<=[.!?:;])\s+/;
-let worker, reqId = 0;
+let worker, reqId = 0, pageInfo = "";
 const pending = new Map();
 
 function localTranslate(texts, s, t) {
@@ -64,12 +64,22 @@ function localTranslate(texts, s, t) {
     worker.onmessage = ({ data }) => {
       if (data.type === "load") {
         bar(data.loaded / data.total);
-        say(`Model indiriliyor (sadece ilk sefer): ${(data.loaded / 1e6).toFixed(0)} / ${(data.total / 1e6).toFixed(0)} MB`);
+        say(data.loaded >= data.total ? "Model belleğe yükleniyor (1-2 dk)…"
+          : `Model indiriliyor (sadece ilk sefer): ${(data.loaded / 1e6).toFixed(0)} / ${(data.total / 1e6).toFixed(0)} MB`);
         return;
       }
+      if (data.type === "ready") return say(`Model hazır (${data.threads} çekirdek). Çeviri başlıyor…`);
+      if (data.type === "step") return say(`${pageInfo} · cümle ${data.done} / ${data.total}`);
       const p = pending.get(data.id);
       pending.delete(data.id);
       data.type === "done" ? p.resolve(data.texts) : p.reject(new Error(data.message));
+    };
+    // worker çökerse (ör. bellek yetmedi) bekleyenler sonsuza kadar asılı kalmasın
+    worker.onerror = (e) => {
+      e.preventDefault?.();
+      for (const p of pending.values()) p.reject(new Error("Çeviri motoru durdu: " + (e.message || "bellek yetmemiş olabilir")));
+      pending.clear();
+      worker = null;
     };
   }
   // uzun paragraflar cümlelere bölünür; model kısa girdide daha iyi
@@ -119,7 +129,7 @@ $("go").onclick = async () => {
     const [mupdf, [regular, bold]] = await Promise.all([mupdfP, fontsP]);
     const engine = $("eng-deepl").checked ? deeplTranslate : localTranslate;
     const out = await translatePdf(mupdf, new Uint8Array(await file.arrayBuffer()), { regular, bold }, engine, src, tgt,
-      (i, n) => { if (i) { bar(i / n); say(`Sayfa ${i} / ${n}`); } });
+      (i, n) => { pageInfo = `Sayfa ${Math.min(i + 1, n)} / ${n}`; bar(i / n); say(pageInfo); });
     if (resultUrl) URL.revokeObjectURL(resultUrl);
     resultUrl = URL.createObjectURL(new Blob([out], { type: "application/pdf" }));
     const name = file.name.replace(/\.pdf$/i, "") + `_${tgt.toUpperCase()}.pdf`;
