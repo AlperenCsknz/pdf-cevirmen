@@ -103,6 +103,8 @@ async function deeplTranslate(texts, s, t) {
       method: "POST",
       headers: { Authorization: "DeepL-Auth-Key " + key, "Content-Type": "application/json" },
       body: JSON.stringify({ text: texts.slice(i, i + 50), source_lang: s.toUpperCase(), target_lang: t.toUpperCase() }),
+    }).catch(() => {
+      throw new Error("Aracıya ulaşılamadı. Worker adresini tarayıcıda açın: \"Not allowed\" görünmeli. \"Hello World\" görünüyorsa proxy kodunu yapıştırıp Deploy edin.");
     });
     if (r.status === 403) throw new Error("DeepL anahtarı geçersiz.");
     if (r.status === 405 || r.status === 404) throw new Error("Aracı adresi yanlış: Cloudflare Worker adresini (…workers.dev) girin, sonuna /v2/translate eklemeyin.");
