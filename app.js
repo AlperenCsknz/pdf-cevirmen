@@ -95,7 +95,7 @@ function localTranslate(texts, s, t) {
 }
 
 async function deeplTranslate(texts, s, t) {
-  const proxy = $("proxy").value.trim().replace(/\/+$/, ""), key = $("key").value.trim();
+  const proxy = $("proxy").value.trim().replace(/\/+$/, "").replace(/\/v2\/translate$/, ""), key = $("key").value.trim();
   if (!proxy || !key) throw new Error("DeepL için aracı adresi ve API anahtarı gerekli.");
   const out = [];
   for (let i = 0; i < texts.length; i += 50) {
@@ -105,6 +105,7 @@ async function deeplTranslate(texts, s, t) {
       body: JSON.stringify({ text: texts.slice(i, i + 50), source_lang: s.toUpperCase(), target_lang: t.toUpperCase() }),
     });
     if (r.status === 403) throw new Error("DeepL anahtarı geçersiz.");
+    if (r.status === 405 || r.status === 404) throw new Error("Aracı adresi yanlış: Cloudflare Worker adresini (…workers.dev) girin, sonuna /v2/translate eklemeyin.");
     if (r.status === 456) throw new Error("DeepL kotası doldu. Cihazda çeviriyi kullanın.");
     if (!r.ok) throw new Error(`DeepL hatası (${r.status}).`);
     out.push(...(await r.json()).translations.map((x) => x.text));
